@@ -50,3 +50,7 @@ g++ -Wall -Wextra -o /tmp/parser_test test/parser_test.cpp && /tmp/parser_test
 
 Protocol details come from
 [hlk_ld2402_esphome](https://github.com/Mc-Joung/hlk_ld2402_esphome).
+
+## Licence
+
+MIT, see [LICENSE](LICENSE).
