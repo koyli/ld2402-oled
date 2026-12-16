@@ -14,6 +14,7 @@ const int BUTTON = 0, RADAR_RX = D7, RADAR_TX = D6, OLED_SDA = D4, OLED_SCL = D5
 #endif
 const uint32_t HISTORY_MS = 500;  // per column: 128 columns = 64 s
 const uint32_t SCREEN_OFF_MS = 30000;  // blank the OLED after this long with nobody there
+const uint32_t SCREEN_INIT_MS = 10000;
 
 U8G2_SSD1306_128X64_NONAME_F_HW_I2C oled(U8G2_R0, U8X8_PIN_NONE);
 Ld2402 radar;
@@ -24,11 +25,25 @@ char firmware[20] = "?";
 uint8_t history[128];  // decimetres, 0 = nobody
 int screen = 0;
 bool screenOn = true;
-uint32_t lastActive = 0;
+uint32_t lastActive = 0, lastInit = 0;
+
+// The OLED forgets its settings and stays dark after a power dip or loose wire, so set it up again.
+void initScreen() {
+  lastInit = millis();
+  Wire.end();
+  Wire.begin(OLED_SDA, OLED_SCL);
+  oled.initDisplay();
+  oled.setPowerSave(0);
+}
+
+bool screenResponds() {
+  Wire.beginTransmission(0x3C);
+  return Wire.endTransmission() == 0;
+}
 
 void wakeScreen() {
   lastActive = millis();
-  if (!screenOn) { screenOn = true; oled.setPowerSave(0); }
+  if (!screenOn) { screenOn = true; initScreen(); }
 }
 
 bool energyLive() { return lastEnergy && millis() - lastEnergy < 3000; }
@@ -236,11 +251,17 @@ void loop() {
     Serial.printf("state=%d cm=%d shown=%d dir=%d speed=%.0f len=%u data:", radar.state, radar.cm,
                   shownCm(), tracker.direction, tracker.speed(now), radar.lastDataLen);
     for (uint8_t b : radar.head) Serial.printf(" %02X", b);
-    Serial.println();
+    Serial.printf(" oled=%s\n", !screenOn ? "off" : screenResponds() ? "ok" : "NO REPLY");
   }
   // Stay on if the radar goes quiet, so the fault is visible.
   if (shownState != NOBODY || !dataLive()) wakeScreen();
   else if (screenOn && millis() - lastActive > SCREEN_OFF_MS) { screenOn = false; oled.setPowerSave(1); }
+
+  if (screenOn && millis() - lastInit >= SCREEN_INIT_MS) {
+    uint32_t start = millis();
+    initScreen();
+    Serial.printf("oled: set up again in %lu ms\n", (unsigned long)(millis() - start));
+  }
 
   if (screenOn && now - lastDraw >= 100) {
     lastDraw = now;
