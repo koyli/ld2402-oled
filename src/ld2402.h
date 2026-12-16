@@ -93,23 +93,53 @@ struct Ld2402 {
   }
 };
 
-// Speed in cm/s from a line fit over the last 2 s. Negative = approaching.
+// Smooths distance and detects sustained approach/recede. Speeds are cm/s, negative = approaching.
 struct Tracker {
-  static const int N = 24;
+  static const int N = 120;                 // at 90 ms or more apart, covers the 10 s window
+  static const uint32_t FAST_MS = 2000;     // window for speed, and for distance while walking
+  static const uint32_t SLOW_MS = 10000;    // window for distance otherwise
+  static const uint32_t SUSTAIN_MS = 2000;  // speed must keep one direction this long to count
+  static const int MIN_SPEED = 30;
+
   uint32_t t[N];
   int d[N], count = 0, next = 0;
-  void reset() { count = next = 0; }
+  int direction = 0;  // -1 approaching, 1 moving away, 0 neither
+
+  void reset() { count = next = direction = trend_ = 0; }
+
   void add(uint32_t ms, int cm) {
-    if (count && ms - t[(next + N - 1) % N] < 90) return;
+    if (count && ms - t[at(count - 1)] < 90) return;
     t[next] = ms; d[next] = cm;
     next = (next + 1) % N;
     if (count < N) count++;
+    float v = speed(ms);
+    int trend = v > MIN_SPEED ? 1 : v < -MIN_SPEED ? -1 : 0;
+    if (trend != trend_) { trend_ = trend; trendSince_ = ms; }
+    direction = trend && ms - trendSince_ >= SUSTAIN_MS ? trend : 0;
+    // While walking, forget older positions so they don't drag the distance back afterwards.
+    if (direction) while (count && ms - t[at(0)] > FAST_MS) count--;
   }
+
+  // Median distance in cm over the last 10 s (2 s while walking), or -1 with no recent samples.
+  int distance(uint32_t now) const {
+    uint32_t window = direction ? FAST_MS : SLOW_MS;
+    int v[N], n = 0;
+    for (int k = 0; k < count; k++) {
+      if (now - t[at(k)] > window) continue;
+      int x = d[at(k)], j = n++;
+      for (; j > 0 && v[j - 1] > x; j--) v[j] = v[j - 1];
+      v[j] = x;
+    }
+    return n ? v[n / 2] : -1;
+  }
+
+  // Line fit over the last 2 s.
   float speed(uint32_t now) const {
     float sx = 0, sy = 0, sxx = 0, sxy = 0, lo = 0, hi = -9;
     int n = 0;
-    for (int i = 0; i < count; i++) {
-      if (now - t[i] > 2000) continue;
+    for (int k = 0; k < count; k++) {
+      int i = at(k);
+      if (now - t[i] > FAST_MS) continue;
       float x = -(float)(now - t[i]) / 1000, y = d[i];
       sx += x; sy += y; sxx += x * x; sxy += x * y; n++;
       if (x < lo) lo = x;
@@ -118,4 +148,9 @@ struct Tracker {
     if (n < 5 || hi - lo < 0.8f) return 0;
     return (n * sxy - sx * sy) / (n * sxx - sx * sx);
   }
+
+ private:
+  int trend_ = 0;
+  uint32_t trendSince_ = 0;
+  int at(int k) const { return (next + N - count + k) % N; }  // k = 0 is the oldest sample
 };

@@ -32,7 +32,7 @@ pio run -e c3mini -t upload -t monitor
 
 Short press BOOT to change screen:
 
-1. Moving / still / nobody, distance, approaching or moving away
+1. Present / nobody, smoothed distance, approaching or moving away
 2. Signal energy in 16 distance zones
 3. Distance over the last 64 seconds
 4. Radar firmware, mode and speed

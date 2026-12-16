@@ -23,5 +23,16 @@ int main() {
   assert(r.replyCmd == 0x010A && r.replyStatus == 0 && r.replyLen == 2 && r.reply[0] == 50);
   Tracker t; for (int i = 0; i < 30; i++) t.add(5000 + i * 100, 500 - i * 10);
   assert(fabs(t.speed(7900) + 100) < 1); assert(t.speed(20000) == 0);
+  // walk away from 1 m to 5 m at 1 m/s, then stand there
+  Tracker w; uint32_t ms = 1000;
+  for (int i = 0; i < 50; i++, ms += 100) w.add(ms, 100);
+  assert(w.direction == 0 && w.distance(ms) == 100);
+  for (int i = 1; i <= 40; i++, ms += 100) w.add(ms, 100 + i * 10);
+  assert(w.direction == 1 && w.distance(ms) > 350);
+  for (int i = 0; i < 40; i++, ms += 100) w.add(ms, 500);
+  assert(w.direction == 0 && w.distance(ms) == 500);
+  // a one-second jump neither moves the distance nor shows a direction
+  for (int i = 0; i < 10; i++, ms += 100) { w.add(ms, 300); assert(w.direction == 0 && w.distance(ms) == 500); }
+  w.reset(); assert(w.distance(ms) == -1);
   puts("ok");
 }

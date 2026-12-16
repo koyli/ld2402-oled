@@ -12,7 +12,6 @@ const int BUTTON = 9, RADAR_RX = 20, RADAR_TX = 21, OLED_SDA = 8, OLED_SCL = 10;
 const int BUTTON = 0, RADAR_RX = D7, RADAR_TX = D6, OLED_SDA = D4, OLED_SCL = D5;
 #define RX_LABEL "D7"
 #endif
-const int DIRECTION_CM_S = 20;  // slower than this counts as neither approaching nor leaving
 const uint32_t HISTORY_MS = 500;  // per column: 128 columns = 64 s
 const uint32_t SCREEN_OFF_MS = 30000;  // blank the OLED after this long with nobody there
 
@@ -34,6 +33,7 @@ void wakeScreen() {
 
 bool energyLive() { return lastEnergy && millis() - lastEnergy < 3000; }
 bool dataLive() { return lastData && millis() - lastData < 3000; }
+int shownCm() { int d = tracker.distance(millis()); return d < 0 ? radar.cm : d; }
 
 Ld2402::Event pollRadar() {
   while (Serial1.available()) {
@@ -45,7 +45,9 @@ Ld2402::Event pollRadar() {
       if (e == Ld2402::DATA) lastEnergy = now;
       if (radar.state == NOBODY) tracker.reset();
       else tracker.add(now, radar.cm);
-      if (radar.state != shownState) { shownState = radar.state; stateSince = now; }
+      // The radar's moving/still split is unreliable for someone sitting, so show presence only.
+      State s = radar.state == NOBODY ? NOBODY : PRESENT;
+      if (s != shownState) { shownState = s; stateSince = now; }
     }
     return e;
   }
@@ -127,23 +129,21 @@ void calibrate() {
 }
 
 void drawMain() {
-  static const char *names[] = {"NOBODY", "MOVING", "STILL", "PRESENT"};
   char s[24];
   uint32_t secs = (millis() - stateSince) / 1000;
   oled.setFont(u8g2_font_7x13B_tf);
-  oled.drawStr(0, 12, names[shownState]);
+  oled.drawStr(0, 12, shownState == NOBODY ? "NOBODY" : "PRESENT");
   snprintf(s, sizeof s, "%lu:%02lu", (unsigned long)secs / 60, (unsigned long)secs % 60);
   oled.drawStr(128 - oled.getStrWidth(s), 12, s);
   if (shownState == NOBODY) return;
   oled.setFont(u8g2_font_logisoso24_tf);
-  snprintf(s, sizeof s, "%.2f m", radar.cm / 100.0);
+  snprintf(s, sizeof s, "%.1f m", shownCm() / 100.0);
   oled.drawStr(0, 45, s);
-  float v = tracker.speed(millis());
   oled.setFont(u8g2_font_6x12_tf);
-  if (v < -DIRECTION_CM_S) {
+  if (tracker.direction < 0) {
     oled.drawTriangle(0, 54, 8, 54, 4, 62);
     oled.drawStr(14, 62, "Approaching");
-  } else if (v > DIRECTION_CM_S) {
+  } else if (tracker.direction > 0) {
     oled.drawTriangle(0, 62, 8, 62, 4, 54);
     oled.drawStr(14, 62, "Moving away");
   }
@@ -229,12 +229,12 @@ void loop() {
   if (now - lastHistory >= HISTORY_MS) {
     lastHistory = now;
     memmove(history, history + 1, 127);
-    history[127] = dataLive() && shownState != NOBODY ? constrain(radar.cm / 10, 1, 255) : 0;
+    history[127] = dataLive() && shownState != NOBODY ? constrain(shownCm() / 10, 1, 255) : 0;
   }
   if (now - lastLog >= 1000) {
     lastLog = now;
-    Serial.printf("state=%d cm=%d speed=%.0f len=%u data:", radar.state, radar.cm,
-                  tracker.speed(now), radar.lastDataLen);
+    Serial.printf("state=%d cm=%d shown=%d dir=%d speed=%.0f len=%u data:", radar.state, radar.cm,
+                  shownCm(), tracker.direction, tracker.speed(now), radar.lastDataLen);
     for (uint8_t b : radar.head) Serial.printf(" %02X", b);
     Serial.println();
   }
