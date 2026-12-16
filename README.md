@@ -3,8 +3,10 @@
 Shows what an HLK-LD2402 24GHz presence radar sees on a 128x64 SSD1306 I2C OLED.
 Runs on a Seeed XIAO ESP32S3 or a Lolin C3 Mini.
 
-**Status:** compiles for both boards, not yet tested on hardware. The radar's data
-frame layout is inferred, not taken from a datasheet (see `src/ld2402.h`).
+**Status:** working on the XIAO ESP32S3. The Lolin C3 Mini build compiles but has not
+been tested on hardware. The radar's data frame layout is inferred, not taken from a
+datasheet (see `src/ld2402.h`), but frame length, state and distance look right on a
+real radar.
 
 ## Wiring
 
